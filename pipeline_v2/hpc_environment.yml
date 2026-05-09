@@ -1,0 +1,55 @@
+name: ottoman_v2
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.11
+
+  # PyTorch with CUDA — adjust pytorch-cuda to match your HPC's driver
+  # Check with: nvcc --version  (or: module show cuda)
+  # Common values: 11.8, 12.1, 12.4
+  - pytorch>=2.2.0
+  - pytorch-cuda=12.1
+  - torchvision  # not strictly needed but avoids warnings
+
+  # Core pipeline deps
+  - pandas>=2.0.0
+  - numpy>=1.24.0
+  - pyyaml>=6.0
+  - tqdm>=4.65.0
+
+  - pip
+  - pip:
+    # Transformers stack
+    - transformers>=4.50.0   # Qwen3 requires ≥4.50 for enable_thinking support
+    - accelerate>=0.30.0
+    - huggingface_hub>=0.23.0
+    - tokenizers>=0.19.0
+
+# ── Installation ────────────────────────────────────────────────────────────
+#
+# 1. Check your CUDA version:
+#      module load cuda && nvcc --version
+#    Then edit pytorch-cuda above to match (11.8, 12.1, 12.4, etc.)
+#
+# 2. Create environment (micromamba preferred, conda also works):
+#      micromamba env create -f hpc_environment.yml
+#    or:
+#      conda env create -f hpc_environment.yml
+#
+# 3. Activate:
+#      micromamba activate ottoman_v2
+#    or:
+#      conda activate ottoman_v2
+#
+# 4. Verify CUDA:
+#      python -c "import torch; print('CUDA:', torch.cuda.is_available(), torch.version.cuda)"
+#
+# 5. Model weights (~16 GB for Qwen3-8B in bfloat16) are downloaded
+#    automatically on first run to $HF_HOME (set to scratch by parse.py).
+#    To pre-download interactively before submitting the array job:
+#      python -c "from transformers import AutoTokenizer; AutoTokenizer.from_pretrained('Qwen/Qwen3-8B')"
+#      python -c "from transformers import AutoModelForCausalLM; AutoModelForCausalLM.from_pretrained('Qwen/Qwen3-8B', torch_dtype='auto')"

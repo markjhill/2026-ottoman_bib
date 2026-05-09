@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tesseract --version)",
+      "Bash(tesseract --list-langs)",
+      "Bash(sysctl *)",
+      "Bash(python3 *)"
+    ]
+  }
+}

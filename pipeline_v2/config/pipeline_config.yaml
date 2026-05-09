@@ -1,0 +1,56 @@
+# Ottoman Bibliography Pipeline v2 — Configuration
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+
+# Directory containing input PDF files
+input_pdfs_dir: "data/raw_pdfs"
+
+# Base directory for all pipeline outputs
+output_base_dir: "output"
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+
+volumes: [1, 2, 3, 4, 5]
+
+# ── Image extraction ──────────────────────────────────────────────────────────
+
+dpi: 300
+
+# ── YOLO models ───────────────────────────────────────────────────────────────
+
+yolo_page_model:    "models/page_detector.pt"
+yolo_column_model:  "models/column_detector.pt"
+yolo_entry_model:   "models/entry_detector.pt"
+
+yolo_confidence: 0.25
+
+# ── Annotation sampling ───────────────────────────────────────────────────────
+
+samples_per_volume: 50
+
+# ── YOLO NMS ──────────────────────────────────────────────────────────────────
+
+yolo_iou: 0.45
+
+# ── OCR ───────────────────────────────────────────────────────────────────────
+
+tessdata_prefix: "" # Leave empty to use system default; set on HPC if needed
+# e.g. "C:/Program Files/Tesseract-OCR/tessdata"
+
+# Path to tesseract binary — only needed if Tesseract is not on PATH
+# e.g. "C:/Program Files/Tesseract-OCR/tesseract.exe"
+tesseract_cmd: ""
+
+# ── Entry segmentation ────────────────────────────────────────────────────────
+
+# Directory for per-column OCR JSON files (output of ocr_columns.py)
+ocr_columns_dir: "data/ocr_columns"
+
+# Gap threshold for entry splitting: a gap > this multiple of the median
+# intra-entry line gap is treated as a potential entry boundary.
+# Lower = more splits (may over-segment); higher = fewer (may under-segment).
+entry_split_ratio: 1.5
+
+# ── HPC ───────────────────────────────────────────────────────────────────────
+
+max_workers: 4

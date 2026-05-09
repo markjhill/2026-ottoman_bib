@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 *)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('01_segment/review_pages.py', encoding='utf-8'\\).read\\(\\)\\); print\\('review_pages.py OK'\\)\")",
+      "Bash(Select-String \"V_P201\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('01_segment/review_pages.py', encoding='utf-8'\\).read\\(\\)\\); print\\('OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('01_segment/annotate.py'\\).read\\(\\)\\); print\\('OK'\\)\")",
+      "Bash(del \"C:\\\\Users\\\\markj\\\\OneDrive - King's College London\\\\coding\\\\GitHub\\\\2026-ottoman_bib\\\\pipeline_v2\\\\data\\\\annotations\\\\columns\\\\train\\\\labels.cache\" \"C:\\\\Users\\\\markj\\\\OneDrive - King's College London\\\\coding\\\\GitHub\\\\2026-ottoman_bib\\\\pipeline_v2\\\\data\\\\annotations\\\\columns\\\\val\\\\labels.cache\")",
+      "Bash(python -c ' *)",
+      "PowerShell(New-Item -ItemType Junction -Path \"$env:USERPROFILE\\\\.ottoman_pipeline\" -Target \"C:\\\\Users\\\\markj\\\\OneDrive - King's College London\\\\coding\\\\GitHub\\\\2026-ottoman_bib\\\\pipeline_v2\")",
+      "Bash(dir \"C:\\\\Users\\\\markj\\\\OneDrive - King's College London\\\\coding\\\\GitHub\\\\2026-ottoman_bib\\\\pipeline_v2\\\\output\\\\1\\\\columns\" /b)",
+      "Bash(cd /d \"%USERPROFILE%\\\\.ottoman_pipeline\")",
+      "PowerShell(conda env list 2>$null)",
+      "Bash(\"C:/Users/markj/miniconda3/envs/huggingface/python.exe\" 02_ocr/segment_entries.py --volumes 1 --dry-run)",
+      "Bash(python \"C:\\\\Users\\\\markj\\\\OneDrive - King's College London\\\\coding\\\\GitHub\\\\2026-ottoman_bib\\\\pipeline_v2\\\\02_ocr\\\\check_column_clips.py\" --volumes 2 3 4 5)",
+      "Bash(python -c \"import sys; print\\(sys.executable\\)\")",
+      "Bash(conda run *)",
+      "Bash(python -m pip show pyyaml)",
+      "Bash(where python *)",
+      "Read(//c/Users/markj/miniconda3/**)",
+      "Read(//c/ProgramData/miniconda3/**)",
+      "Read(//c/Users/markj/anaconda3/envs/**)",
+      "Bash(ls /Users/k2476383/.claude/projects/-Users-k2476383-Library-CloudStorage-OneDrive-King-sCollegeLondon-coding-GitHub-2026-ottoman-bib/memory/ 2>/dev/null || echo \"empty\")",
+      "Bash(xargs ls)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('tools/review.py'\\).read\\(\\)\\); print\\('OK'\\)\")"
+    ]
+  }
+}
