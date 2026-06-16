@@ -621,6 +621,21 @@ def _pad_to_width(img: np.ndarray, w: int) -> np.ndarray:
     return img
 
 
+def _col_order_key(col_stem: str) -> tuple:
+    """Sort key: left-to-right reading order across a spread.
+    Stem format: V_P{page_num}_{page_side}_{col_side}"""
+    parts = col_stem.split("_")
+    try:
+        page_num = int(parts[1][1:])
+    except (IndexError, ValueError):
+        page_num = 0
+    page_side = parts[2] if len(parts) > 2 else "L"
+    col_side  = parts[3] if len(parts) > 3 else "L"
+    return (page_num,
+            0 if page_side == "L" else 1,
+            0 if col_side  == "L" else 1)
+
+
 def stitch_images(img_a: np.ndarray, img_b: np.ndarray) -> np.ndarray:
     w = max(img_a.shape[1], img_b.shape[1])
     return np.vstack([_pad_to_width(img_a, w), _pad_to_width(img_b, w)])
@@ -713,6 +728,9 @@ def crop_entry(
         elif crop2 is None:
             crop = crop1
         else:
+            # Ensure left-to-right reading order: swap if col_stem_2 sorts earlier
+            if _col_order_key(entry.col_stem_2) < _col_order_key(entry.col_stem):
+                crop1, crop2 = crop2, crop1
             crop = stitch_images(crop1, crop2)
             stem = fname.replace(".png", "")
             save_review_card(crop1, crop2, crop, stem, review_dir)

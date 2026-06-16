@@ -20,6 +20,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pandas as pd
 import pytesseract
 import yaml
@@ -49,10 +50,21 @@ def parse_filename(name: str) -> dict:
     )
 
 
+def _preprocess(img_bgr: np.ndarray) -> np.ndarray:
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    if w < 1050:
+        scale = 1050 / w
+        gray = cv2.resize(gray, None, fx=scale, fy=scale,
+                          interpolation=cv2.INTER_CUBIC)
+    return gray
+
+
 def ocr_image(img_path: Path) -> str:
-    img = cv2.imread(str(img_path))
-    if img is None:
+    img_bgr = cv2.imread(str(img_path))
+    if img_bgr is None:
         return ""
+    img = _preprocess(img_bgr)
     try:
         return pytesseract.image_to_string(img, lang="tur", config="--psm 6").strip()
     except Exception as e:

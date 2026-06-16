@@ -4,7 +4,12 @@
       "Bash(tesseract --version)",
       "Bash(tesseract --list-langs)",
       "Bash(sysctl *)",
-      "Bash(python3 *)"
+      "Bash(python3 *)",
+      "Bash(find /usr /opt/homebrew /usr/local -name \"tur.traineddata\" 2>/dev/null | head -5 && tesseract --list-langs 2>&1 | head -20)",
+      "Read(//opt/anaconda3/share/tessdata/**)",
+      "Bash(ls /Users/k2476383/Library/CloudStorage/OneDrive-King\\\\'sCollegeLondon/coding/GitHub/2026-ottoman_bib/pipeline_v2/data/raw_pdfs/ 2>/dev/null || find /Users/k2476383/Library/CloudStorage/OneDrive-King\\\\'sCollegeLondon/coding/GitHub/2026-ottoman_bib -name \"*.pdf\" 2>/dev/null | head -10)",
+      "Bash(pip show *)",
+      "Bash(pip list *)"
     ]
   }
 }

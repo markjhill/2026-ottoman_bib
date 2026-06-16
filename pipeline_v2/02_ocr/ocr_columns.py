@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytesseract
 import yaml
 from tqdm import tqdm
@@ -40,6 +41,24 @@ TESS_CONFIG_BLOCK  = "--psm 6 --oem 3"
 # that PSM 6 misses because they fall outside the detected text block.
 TESS_CONFIG_SPARSE = "--psm 11 --oem 3"
 TESS_LANG          = "tur"
+
+
+def preprocess_for_ocr(img_bgr: np.ndarray) -> np.ndarray:
+    """
+    Upscale narrow column images before passing to Tesseract.
+
+    Vol 5 columns are ~730 px wide vs ~1050 px for Vols 1-4 (the source PDF
+    was scanned on a smaller bed).  Tesseract accuracy degrades when characters
+    are only 20-25 px tall; scaling to a minimum of 1050 px wide normalises
+    character height across all volumes without touching the pixel values.
+    """
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    if w < 1050:
+        scale = 1050 / w
+        gray = cv2.resize(gray, None, fx=scale, fy=scale,
+                          interpolation=cv2.INTER_CUBIC)
+    return gray
 
 
 def _words_to_lines(data: dict, img_w: int, img_h: int) -> list[dict]:
@@ -102,11 +121,21 @@ def ocr_column(img_path: Path) -> dict | None:
         width / height : image dimensions
         lines   : list of {bbox [x1,y1,x2,y2], text, words [{text,bbox,conf}]}
     """
-    img = cv2.imread(str(img_path))
-    if img is None:
+    img_bgr = cv2.imread(str(img_path))
+    if img_bgr is None:
         return None
 
+    orig_h, orig_w = img_bgr.shape[:2]
+    img = preprocess_for_ocr(img_bgr)
     h, w = img.shape[:2]
+
+    # If preprocess_for_ocr upscaled the image, bounding boxes from Tesseract
+    # will be in the upscaled coordinate space.  segment_entries.py crops the
+    # *original* column image using these coordinates, so we must scale them
+    # back.  Scale factor may differ in x and y if aspect ratio isn't perfectly
+    # preserved, so compute both independently.
+    scale_x = orig_w / w
+    scale_y = orig_h / h
 
     def _run(config: str) -> list[dict]:
         try:
@@ -160,17 +189,26 @@ def ocr_column(img_path: Path) -> dict | None:
     extras = [l for l in lines_sparse
               if not _y_overlaps(l, lines_block) and _sparse_useful(l)]
 
-    # Merge and sort
+    # Merge, sort, and scale all bounding boxes back to original image space.
     all_lines = sorted(lines_block + extras, key=lambda l: (l["y1"], l["x1"]))
 
+    def _scale_bbox(x1, y1, x2, y2):
+        return [
+            round(x1 * scale_x), round(y1 * scale_y),
+            round(x2 * scale_x), round(y2 * scale_y),
+        ]
+
     lines = [
-        {"bbox":  [l["x1"], l["y1"], l["x2"], l["y2"]],
+        {"bbox":  _scale_bbox(l["x1"], l["y1"], l["x2"], l["y2"]),
          "text":  " ".join(wd["text"] for wd in l["words"]),
-         "words": l["words"]}
+         "words": [{"text": wd["text"],
+                    "bbox": _scale_bbox(*wd["bbox"]),
+                    "conf": wd["conf"]}
+                   for wd in l["words"]]}
         for l in all_lines
     ]
 
-    return {"stem": img_path.stem, "width": w, "height": h, "lines": lines}
+    return {"stem": img_path.stem, "width": orig_w, "height": orig_h, "lines": lines}
 
 
 def _ocr_worker(args: tuple) -> tuple[str, str]:

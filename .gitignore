@@ -2,3 +2,17 @@ Ayse_data/
 pipeline_local/
 pipeline_v2/output/
 pipeline_v2/data/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Claude worktrees (large; contain checked-out git worktrees)
+.claude/worktrees/
+
+# Archives
+*.zip
+
+# OS / editor
+.DS_Store
+.Rhistory

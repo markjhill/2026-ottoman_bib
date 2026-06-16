@@ -1,25 +1,17 @@
 # Stage 03 — Parse
 
-Extracts structured bibliographic metadata from the OCR text produced in Stage 02,
-using an LLM (Qwen3) to interpret each entry and populate the output schema.
+Extracts structured bibliographic metadata from entry image crops produced
+by Stage 02, using a Vision Language Model (VLM) accessed via the KCL ARC API.
 
----
+The VLM reads each entry image directly — no OCR text is passed in. It
+simultaneously transcribes what it sees and parses the structured fields.
+This avoids inheriting Tesseract errors in the parsed output.
 
-## Usage
-
-```bash
-# All volumes (Mac GPU)
-python 03_parse/parse.py --volumes 1 2 3 4 5 --device mps
-
-# Single volume for testing; interrupt with Ctrl+C to inspect partial output
-python 03_parse/parse.py --volumes 1 --device mps
-
-# Larger model or HPC
-python 03_parse/parse.py --volumes 1 2 3 4 5 --model Qwen/Qwen3-14B --device cuda
-```
-
-Resume after interruption is automatic: already-parsed entries (matched by
-`entry_img` filename) are skipped. Delete the per-volume CSV to force a full re-parse.
+> **Why Tesseract still matters.** Stage 02 uses Tesseract to detect ALL-CAPS
+> title lines and trailing catalogue numbers, which is how it segments column
+> images into individual entry crops. Without that segmentation, there are no
+> individual images to send to the VLM. Tesseract drives segmentation;
+> the VLM drives content extraction.
 
 ---
 
@@ -27,172 +19,198 @@ Resume after interruption is automatic: already-parsed entries (matched by
 
 | Script | Purpose |
 |---|---|
-| `parse.py` | LLM-based extraction of structured metadata → per-volume CSVs |
-| `validate_ids.py` | Catalogue ID sequence validation (port from v1 `05.2a`) |
+| `parse_arc.py` | **Primary.** VLM-based extraction via KCL ARC API — reads entry PNGs directly |
+| `parse.py` | Legacy. Local HuggingFace LLM using Tesseract OCR text as input — retained for comparison |
+| `test_arc_api.py` | API connectivity and model capability tests |
 
 ---
 
-## Prompt notes
+## Usage
 
-The LLM prompt was tested against Vol 1 entries and revised to handle:
+```bash
+export ARC_AI_API_KEY="sk-..."
 
-- **"X'den Y" translation pattern** — contributor info separated from title; original
-  author goes to `other_contributors_raw`, translator to `translator_raw`
-- **Unlabelled personal name after title** — treated as author
-- **Catalogue number noise** — trailing digits stripped from `physical_description`
-- **Repeated city name** (e.g. `"Kazan Kazan Üniversitesinin Tabıhanesi"`) — first
-  occurrence taken as `place_of_publication`, remainder as `publisher_raw`
-- **Subtitles** — parenthetical and inline explanatory text extracted to `subtitle_raw`
-- **Series** — `Kütüphane-i X` / `X Kütüphanesi` patterns extracted to `series_title_raw`
+# Test 50 entries first
+python 03_parse/parse_arc.py --volumes 1 --limit 50 --vision
 
-**Known edge case**: a personal name followed by an OCR-artefact colon
-(e.g. `"Şakir Can :"`) may be misclassified as `subtitle_raw` rather than `author_raw`.
-Rare in practice; can be caught during review.
+# Full volume run
+python 03_parse/parse_arc.py --volumes 1 --vision
 
----
+# All volumes
+python 03_parse/parse_arc.py --volumes 1 2 3 4 5 --vision
 
-## Metadata Plan
+# With parallelism (check rate limits before increasing workers)
+python 03_parse/parse_arc.py --volumes 1 2 3 4 5 --vision --workers 3
+```
 
-The output schema is designed in accordance with the metadata plan documented in:
-
-> **Metadata Schema and MARC21 Crosswalk for the Özege Catalogue Dataset**
-> (`../Ayse_data/Metadata Schema and MARC21 Crosswalk for the Özege Catalogue.docx`)
-
-That document establishes the conceptual framework for modelling the Özege catalogue as a
-relational bibliographic structure. The key principles that shape this stage's output are:
-
-### Work vs. Manifestation (§2.1)
-A single catalogue entry frequently records multiple publication states of the same
-intellectual work — different dates, printers, dimensions, or supplementary materials.
-The output therefore uses **one row per manifestation**, not one row per catalogue entry.
-A `publication_index` field distinguishes manifestations within a single entry.
-
-### Raw vs. Normalised Metadata (§2.2)
-All fields extracted by the LLM preserve the **raw catalogue form** (spellings,
-abbreviations, Ottoman transliterations). Normalisation and authority control are
-deferred to a later stage. `_raw` suffixes mark these fields explicitly.
-
-### Authority Control (§2.3) — deferred
-Contributor authority modelling (display / expanded / normalised forms for personal
-names, pseudonyms, institutional names) is outside the scope of this stage. The raw
-contributor strings are captured for later resolution.
-
-### Cross-References (§2.4)
-"Bak" references are modelled as relational edges: `is_cross_reference = True`,
-`referenced_title_raw`, and `referenced_catalogue_id` capture the target. Only the
-BAK pattern is confirmed so far; other shorthand forms will be checked after the
-full OCR pass.
-
-### Uncertainty and Editorial Intervention (§2.5)
-`parse_confidence` and `parse_notes` preserve LLM-flagged ambiguity rather than
-silently flattening uncertain records.
+Resume after interruption is automatic. On restart, entries already present
+in the output CSV are skipped. Entries tagged `transient_error` (server
+unavailable) are **not** skipped — they are retried automatically.
 
 ---
 
-## Output Schema
+## Model
 
-Output: one CSV per volume (`parsed_vol{N}.csv`), merged into `parsed_all.csv`.
+| Alias | Underlying model | Context |
+|---|---|---|
+| `arc:nexus` (default) | Qwen/Qwen3.6-35B-A3B | 262 144 tokens |
+| `arc:lite` | Google/Gemma4:26b | 32 768 tokens |
+| `arc:nano` | Google/Gemma4:e4b | 8 192 tokens |
 
-### Pipeline metadata
-Populated from the Stage 02 segmentation CSV. Repeated for each manifestation row.
-
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `volume` | int | — | Özege catalogue volume (1–5) |
-| `catalogue_id` | str | 001 (Control Number) | Özege ID; string to preserve letter suffixes (`1234A`) |
-| `entry_type` | str | Leader/06–07 | `entry` / `cross_reference` / `addendum` |
-| `col_stem` | str | — | Source column image filename stem |
-| `entry_img` | str | — | Path to entry crop image |
-| `raw_ocr` | str | — | Full raw OCR text for the entry |
-| `stitch_confidence` | str | — | `ok` / `low` / `fragment` (from Stage 02) |
-| `is_stitched` | bool | — | Entry spans multiple columns |
-| `publication_index` | int | — | 0-based index when one entry yields multiple rows |
-
-### LLM-extracted fields
-
-#### Identifiers
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `catalogue_id` | str | 001 | Özege catalogue number (already in pipeline metadata; repeated for clarity) |
-
-#### Titles (§4, MARC 245/246)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `title_raw` | str | 245 $a | Main title as it appears in the catalogue |
-| `subtitle_raw` | str | 245 $b | Subtitle or explanatory title (e.g. *yani İNCİL-İ ŞERİF*) |
-
-#### Contributors (§5, MARC 100/700)
-Authority control is deferred; these capture raw catalogue forms.
-
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `author_raw` | str | 100 $a / 700 $a | Raw author name(s); `\|`-delimited if multiple |
-| `translator_raw` | str | 700 $a $e "translator" | Raw translator name(s) |
-| `editor_raw` | str | 700 $a $e "editor" | Raw editor name(s) |
-| `other_contributors_raw` | str | 700 $a | Other contributors with roles as stated |
-
-#### Publication and Manifestation (§6, MARC 260/264)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `place_of_publication` | str | 264 $a / 260 $a | Raw place name (e.g. *İstanbul*, *Dersaadet*) |
-| `publisher_raw` | str | 264 $b / 260 $b | Raw publisher/printer name |
-| `date_raw` | str | 264 $c / 260 $c | Date as it appears (may be Hijri/Ottoman) |
-| `date_gregorian` | int/null | 008 (Date 1) | Inferred Gregorian year; null if uncertain |
-| `edition_raw` | str | 250 $a | Edition statement (e.g. *İkinci baskı*, *2. Bas.*) |
-
-#### Extent and Materiality (§7, MARC 300)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `physical_description` | str | 300 $a $b $c | Pages, size, illustrations as stated |
-
-#### Language and Script (§9, MARC 041/008)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `language` | str | 041 $a / 008 Lang | Language of publication |
-| `script` | str | 041 / 066 | `Ottoman` / `Latin` / `Arabic` / etc. |
-
-#### Hierarchical and Serial Structures (§8, MARC 310/490/830)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `is_periodical` | bool | Leader/07 (`s` = serial) | |
-| `periodical_type` | str | Leader/07 + 022 | `newspaper` / `journal` / `magazine` / null |
-| `frequency_raw` | str | 310 $a | Publication frequency as stated |
-| `series_title_raw` | str | 490 $a / 830 $a | Series name if part of a series |
-| `series_number_raw` | str | 490 $v / 830 $v | Number within series |
-
-#### Cross-References (§10, MARC 787)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `is_cross_reference` | bool | 787 ind1=0 | True for "Bak" entries |
-| `referenced_title_raw` | str | 787 $t | Target title |
-| `referenced_catalogue_id` | str | 787 $o | Target catalogue ID if stated |
-
-#### Addenda (§12)
-Addenda appear in Vol. 5 and in appendix sections; no direct MARC equivalent.
-
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `is_addendum` | bool | 583 $a (editorial note) | Editorial correction or appendix entry |
-| `addendum_for_id` | str | — | Catalogue ID being supplemented |
-
-#### Notes (MARC 500)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `notes_raw` | str | 500 $a | Any additional notes or content in the entry |
-
-#### Parse provenance (pipeline-only)
-| Column | Type | MARC21 ref | Notes |
-|---|---|---|---|
-| `parse_confidence` | str | — | `high` / `medium` / `low` |
-| `parse_notes` | str | — | LLM comments on parsing difficulty or ambiguity |
+`arc:nexus` is preferred: largest context, best instruction-following, and
+confirmed multimodal support. Override with `--model arc:lite` if needed.
 
 ---
 
-## Out of Scope for This Stage
+## What the VLM does
 
-- Authority control (§2.3, §5.2): normalised/expanded personal names, pseudonym resolution
-- Variant/alternative titles (§4.3, MARC 246): captured in `notes_raw` if present; formal modelling deferred
-- Parallel/multilingual titles (§4.4, MARC 246 ind1=3): deferred
-- Institutional/corporate body modelling (§11, MARC 110/710): publishers captured as raw strings
-- Hierarchical component linking (§8.1, MARC 774/773): cüz/cilt structure noted in `notes_raw`
-- Relational network construction: cross-references are captured as fields but not resolved to graph edges here
+For each entry image the model is asked to:
+
+1. **Transcribe** — output the full text visible in the image verbatim
+   into `raw_ocr`. This provides a clean OCR-equivalent from the VLM.
+2. **Identify the catalogue number** — the bare integer (sometimes with a
+   letter suffix, e.g. `1234A`) always printed last in the entry. Stored in
+   `catalogue_id`.
+3. **Parse** — extract the full structured metadata schema below.
+
+All three steps happen in one API call.
+
+---
+
+## Error handling
+
+| Error type | Behaviour |
+|---|---|
+| Rate limit, connection drop, timeout | Retried up to 3× with exponential backoff (5 s, 10 s, 15 s) |
+| Server error (5xx) | Same retry logic |
+| Client error (4xx) | Logged, entry marked `failed`, no retry |
+| All retries exhausted | Entry marked `transient_error` — retried on next run |
+| 10 consecutive transient errors | 30-second pause before continuing |
+
+Entries with `parse_confidence = "transient_error"` are excluded from the
+resume set, so re-running the script automatically picks them up.
+
+---
+
+## Prompt design notes
+
+The vision prompt was developed iteratively against Vol 1 entries. Key rules:
+
+- **Transcription first** — the model commits to a raw reading before parsing,
+  which grounds structural decisions in what is actually visible.
+- **Catalogue number** — always the last bare number in the entry; explicitly
+  stripped from `physical_description`.
+- **Multiple publication objects** — one object per distinct edition or physical
+  volume. `– –` (em-dash repeater) inherits place/publisher from the previous
+  object. A trailing shared physical description after multiple volume objects
+  goes onto the last volume row only — it does not create an extra empty object.
+- **Contributor attribution** — unlabelled personal name between title and first
+  city name is the author. `X'den Y` / `X'dan Y` patterns identify translators.
+- **Dual titles** — `TITLE - ANOTHER ALL-CAPS PHRASE` is kept intact as
+  `title_raw`, not split at the dash.
+
+---
+
+## Output schema
+
+Output: `output/parsed_vision_vol{N}.csv`, merged into `parsed_vision_all.csv`.
+One row per publication manifestation; a single catalogue entry with multiple
+editions produces multiple rows distinguished by `publication_index`.
+
+### Provenance
+
+| Column | Source | Notes |
+|---|---|---|
+| `volume` | filesystem | Özege catalogue volume (1–5) |
+| `catalogue_id` | VLM | Bare number/letter-suffix at end of entry |
+| `entry_img` | filesystem | Entry crop filename |
+| `raw_ocr` | VLM | Verbatim transcription of the image text |
+| `publication_index` | pipeline | 0-based index for multi-edition entries |
+| `entry_type` | Stage 02 CSV | `normal` / `cross_ref` / `fragment` / `stitched` |
+| `col_stem` | Stage 02 CSV | Source column stem (for re-cropping) |
+| `stitch_confidence` | Stage 02 CSV | OCR-mode only; blank in vision mode |
+| `is_stitched` | Stage 02 CSV | OCR-mode only; blank in vision mode |
+
+### Titles (MARC 245/246)
+
+| Column | MARC | Notes |
+|---|---|---|
+| `title_raw` | 245 $a | Main title as printed |
+| `subtitle_raw` | 245 $b | Parenthetical or explanatory subtitle |
+
+### Contributors (MARC 100/700)
+
+| Column | MARC | Notes |
+|---|---|---|
+| `author_raw` | 100 $a | Unlabelled name between title and first city |
+| `translator_raw` | 700 $a $e "translator" | Identified by `X'den Y` pattern or explicit label |
+| `editor_raw` | 700 $a $e "editor" | Explicit labels only: *hazırlayan*, *derleyen* |
+| `other_contributors_raw` | 700 $a | Original authors of translated works, etc. |
+
+Multiple contributors within a field are `|`-delimited.
+
+### Publication and manifestation (MARC 260/264)
+
+| Column | MARC | Notes |
+|---|---|---|
+| `edition_raw` | 250 $a | Edition or volume statement (*2. Bas.*, *1. Cilt*) |
+| `place_of_publication` | 264 $a | City name only |
+| `publisher_raw` | 264 $b | Printing house or publisher |
+| `date_raw` | 264 $c | As printed (may be Hijri, dual-calendar, or Ottoman) |
+| `date_gregorian` | 008 Date 1 | Inferred Gregorian year; null if uncertain |
+| `physical_description` | 300 | Pages, dimensions, illustrations — catalogue number stripped |
+
+### Language and script (MARC 041/008)
+
+| Column | MARC | Notes |
+|---|---|---|
+| `language` | 041 $a | Default: `Ottoman Turkish` |
+| `script` | 066 | Default: `Ottoman` (Arabic script); `Latin` where applicable |
+
+### Serials (MARC 310/490/830)
+
+| Column | MARC | Notes |
+|---|---|---|
+| `is_periodical` | Leader/07 | |
+| `periodical_type` | Leader/07 + 022 | `newspaper` / `journal` / `magazine` |
+| `frequency_raw` | 310 $a | As stated |
+| `series_title_raw` | 490 $a | *Kütüphane-i X*, *X Kütüphanesi*, etc. |
+| `series_number_raw` | 490 $v | Only when separated by `:` or `No.` |
+
+### Cross-references (MARC 787)
+
+| Column | MARC | Notes |
+|---|---|---|
+| `is_cross_reference` | 787 | True for BAK entries |
+| `referenced_title_raw` | 787 $t | Target title |
+| `referenced_catalogue_id` | 787 $o | Target ID if stated |
+
+### Addenda
+
+| Column | Notes |
+|---|---|
+| `is_addendum` | Editorial corrections and Vol 5 appendix entries |
+| `addendum_for_id` | Catalogue ID being supplemented |
+
+### Notes (MARC 500)
+
+| Column | Notes |
+|---|---|
+| `notes_raw` | Additional content in the entry not captured elsewhere |
+
+### Parse provenance
+
+| Column | Values | Notes |
+|---|---|---|
+| `parse_confidence` | `high` / `medium` / `low` / `failed` / `transient_error` | |
+| `parse_notes` | str | VLM comments on ambiguity; error details for failures |
+
+---
+
+## Out of scope for this stage
+
+- Authority control: contributor names are captured as raw strings
+- Variant/alternative titles (MARC 246): noted in `notes_raw` if present
+- Parallel/multilingual titles (MARC 246 ind1=3)
+- Institutional/corporate body modelling (MARC 110/710)
+- Cross-reference resolution to graph edges

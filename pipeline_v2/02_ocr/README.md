@@ -241,3 +241,29 @@ signals fail (OCR errors on the number, rare all-caps words mid-entry).
 - **Re-running**: `ocr_columns.py` is resumable (skips existing JSONs).
   `segment_entries.py` overwrites the CSV and re-crops all entries — delete
   `data/ocr_columns/{vol}/` first if you want to re-OCR from scratch.
+
+---
+
+## Image preprocessing (`ocr_columns.py`)
+
+Before passing each column image to Tesseract, `preprocess_for_ocr()` applies
+one conditional step:
+
+**Upscaling for Vol 5.**  The Vol 5 source PDF was scanned on a smaller bed
+(A4) than Vols 1–4 (A3), so its column images are ~730 px wide vs ~1050 px.
+At that width individual characters are only 20-25 px tall, which degrades
+Tesseract accuracy.  Any column narrower than 1050 px is upscaled to 1050 px
+using bicubic interpolation before OCR.
+
+**Coordinate correction.**  Because `segment_entries.py` crops entry images
+using the bounding boxes stored in the OCR JSON — and it crops from the
+*original* (non-upscaled) column PNG on disk — all bounding box coordinates
+returned by Tesseract are scaled back to the original image space before being
+written to JSON.  The `width` and `height` fields in each JSON also reflect
+the original image dimensions, not the upscaled ones.  This keeps the OCR and
+segmentation steps fully decoupled: `segment_entries.py` does not need to know
+that upscaling occurred.
+
+No other preprocessing (binarisation, denoising, contrast enhancement) is
+applied.  Tests showed that these steps either had no effect on the clean
+majority of images or introduced artefacts that degraded Tesseract output.
